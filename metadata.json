@@ -1,0 +1,6 @@
+{
+  "name": "Girls World CRM",
+  "description": "A stylish, glassy CRM for managing girl's accessories inventory and business dashboard.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,46 @@
+{
+  "entities": {
+    "stock": {
+      "title": "Stock Item",
+      "description": "Inventory product item",
+      "properties": {
+        "name": { "type": "string" },
+        "category": { "type": "string" },
+        "quantity": { "type": "number" },
+        "itemPrice": { "type": "number" },
+        "sellingPrice": { "type": "number" },
+        "status": { "type": "string" }
+      }
+    },
+    "orders": {
+      "title": "Order",
+      "description": "Customer order details",
+      "properties": {
+        "customerName": { "type": "string" },
+        "items": { "type": "array" },
+        "totalAmount": { "type": "number" },
+        "status": { "type": "string" },
+        "date": { "type": "string" }
+      }
+    },
+    "expenses": {
+      "title": "Expense",
+      "description": "Store expense log",
+      "properties": {
+        "title": { "type": "string" },
+        "category": { "type": "string" },
+        "amount": { "type": "number" },
+        "date": { "type": "string" }
+      }
+    },
+    "settings": {
+      "title": "AppSettings",
+      "description": "App configuration",
+      "properties": {
+        "categories": { "type": "array" },
+        "statuses": { "type": "array" },
+        "expenseCategories": { "type": "array" }
+      }
+    }
+  }
+}
