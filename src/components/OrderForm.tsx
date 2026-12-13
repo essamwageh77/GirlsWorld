@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { X, Save, ShoppingBag, User, Phone, Plus, Trash2, Sparkles, Search } from 'lucide-react';
 import { StockItem, Order, OrderItem } from '../types';
@@ -6,7 +6,7 @@ import { StockItem, Order, OrderItem } from '../types';
 interface OrderFormProps {
   isOpen: boolean;
   onClose: () => void;
-  onSave: (order: Partial<Order>) => void;
+  onSave: (order: Partial<Order>) => Promise<void>;
   stockItems: StockItem[];
 }
 
@@ -15,6 +15,18 @@ export default function OrderForm({ isOpen, onClose, onSave, stockItems }: Order
   const [customerPhone, setCustomerPhone] = useState('');
   const [orderItems, setOrderItems] = useState<OrderItem[]>([]);
   const [search, setSearch] = useState('');
+  const [isSaving, setIsSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (isOpen) {
+      setCustomerName('');
+      setCustomerPhone('');
+      setOrderItems([]);
+      setSearch('');
+      setError(null);
+    }
+  }, [isOpen]);
 
   const filteredStock = stockItems.filter(item => 
     item.name.toLowerCase().includes(search.toLowerCase()) && item.quantity > 0
@@ -44,18 +56,26 @@ export default function OrderForm({ isOpen, onClose, onSave, stockItems }: Order
 
   const total = orderItems.reduce((acc, item) => acc + (item.quantity * item.price), 0);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (orderItems.length === 0) return;
-    onSave({
-      customerName,
-      customerPhone,
-      items: orderItems,
-      totalAmount: total,
-      date: new Date().toISOString(),
-      status: 'Completed'
-    });
-    onClose();
+    if (orderItems.length === 0 || isSaving) return;
+    setIsSaving(true);
+    setError(null);
+    try {
+      await onSave({
+        customerName,
+        customerPhone,
+        items: orderItems,
+        totalAmount: total,
+        date: new Date().toISOString(),
+        status: 'Completed'
+      });
+      onClose();
+    } catch {
+      setError('Failed to save order to the database. Please try again.');
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   return (
@@ -89,6 +109,11 @@ export default function OrderForm({ isOpen, onClose, onSave, stockItems }: Order
             </div>
 
             <form onSubmit={handleSubmit} className="flex flex-col flex-1 overflow-visible">
+              {error && (
+                <div className="mb-4 p-3 rounded-xl bg-rose-500/90 text-white text-xs font-bold">
+                  {error}
+                </div>
+              )}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6 sm:gap-8 flex-1">
                 {/* Left: Customer & Items selection */}
                 <div className="space-y-6 flex flex-col">
@@ -191,11 +216,11 @@ export default function OrderForm({ isOpen, onClose, onSave, stockItems }: Order
                     </div>
                     <button
                       type="submit"
-                      disabled={orderItems.length === 0}
+                      disabled={orderItems.length === 0 || isSaving}
                       className="w-full bg-brand-primary text-white font-bold py-4 rounded-2xl shadow-xl shadow-brand-primary/20 hover:scale-[1.02] active:scale-[0.98] transition-all disabled:opacity-50 disabled:scale-100 flex items-center justify-center gap-2"
                     >
                       <Plus size={20} />
-                      Complete & Save
+                      {isSaving ? 'Saving...' : 'Complete & Save'}
                     </button>
                   </div>
                 </div>

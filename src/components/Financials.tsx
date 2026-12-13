@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { motion } from 'motion/react';
 import { 
   TrendingUp, 
@@ -17,8 +17,8 @@ import { Order, Expense, AppSettings } from '../types';
 interface FinancialsProps {
   orders: Order[];
   expenses: Expense[];
-  onAddExpense: (expense: Partial<Expense>) => void;
-  onDeleteExpense: (id: string) => void;
+  onAddExpense: (expense: Partial<Expense>) => Promise<void>;
+  onDeleteExpense: (id: string) => Promise<void>;
   settings: AppSettings;
 }
 
@@ -26,6 +26,13 @@ export default function Financials({ orders, expenses, onAddExpense, onDeleteExp
   const [expenseDesc, setExpenseDesc] = useState('');
   const [expenseAmount, setExpenseAmount] = useState('');
   const [expenseCat, setExpenseCat] = useState(settings.expenseCategories[0] || 'General');
+  const [isSaving, setIsSaving] = useState(false);
+
+  useEffect(() => {
+    if (settings.expenseCategories.length > 0 && !settings.expenseCategories.includes(expenseCat)) {
+      setExpenseCat(settings.expenseCategories[0]);
+    }
+  }, [settings.expenseCategories, expenseCat]);
 
   const stats = useMemo(() => {
     const now = new Date();
@@ -65,17 +72,22 @@ export default function Financials({ orders, expenses, onAddExpense, onDeleteExp
     };
   }, [orders, expenses]);
 
-  const handleAddExpense = (e: React.FormEvent) => {
+  const handleAddExpense = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!expenseDesc || !expenseAmount) return;
-    onAddExpense({
-      description: expenseDesc,
-      amount: parseFloat(expenseAmount),
-      category: expenseCat,
-      date: new Date().toISOString()
-    });
-    setExpenseDesc('');
-    setExpenseAmount('');
+    if (!expenseDesc || !expenseAmount || isSaving) return;
+    setIsSaving(true);
+    try {
+      await onAddExpense({
+        description: expenseDesc,
+        amount: parseFloat(expenseAmount),
+        category: expenseCat,
+        date: new Date().toISOString()
+      });
+      setExpenseDesc('');
+      setExpenseAmount('');
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   return (
@@ -183,14 +195,18 @@ export default function Financials({ orders, expenses, onAddExpense, onDeleteExp
                 >
                   {settings.expenseCategories.map(c => <option key={c} value={c}>{c}</option>)}
                 </select>
-                <button type="submit" className="bg-brand-primary text-white font-bold px-6 rounded-xl hover:scale-105 active:scale-95 transition-transform shadow-lg shadow-brand-primary/20">
-                  Add
+                <button
+                  type="submit"
+                  disabled={isSaving}
+                  className="bg-brand-primary text-white font-bold px-6 rounded-xl hover:scale-105 active:scale-95 transition-transform shadow-lg shadow-brand-primary/20 disabled:opacity-60"
+                >
+                  {isSaving ? 'Saving...' : 'Add'}
                 </button>
               </div>
             </form>
 
             <div className="mt-8 space-y-3 max-h-[250px] overflow-y-auto pr-2 custom-scrollbar">
-              {expenses.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()).map(exp => (
+              {[...expenses].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()).map(exp => (
                 <div key={exp.id} className="flex items-center justify-between p-3 rounded-xl bg-white/20 border border-white/20 group hover:bg-white/40">
                   <div>
                     <p className="text-sm font-bold text-brand-dark">{exp.description}</p>

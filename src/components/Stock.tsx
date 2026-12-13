@@ -17,9 +17,9 @@ import StockForm from './StockForm';
 
 interface StockProps {
   items: StockItem[];
-  onAdd: (item: Partial<StockItem>) => void;
-  onUpdate: (id: string, item: Partial<StockItem>) => void;
-  onDelete: (id: string) => void;
+  onAdd: (item: Partial<StockItem>) => Promise<void>;
+  onUpdate: (id: string, item: Partial<StockItem>) => Promise<void>;
+  onDelete: (id: string) => Promise<void>;
   settings: AppSettings;
 }
 
@@ -43,11 +43,11 @@ export default function Stock({ items, onAdd, onUpdate, onDelete, settings }: St
     setIsFormOpen(true);
   };
 
-  const handleSave = (data: Partial<StockItem>) => {
+  const handleSave = async (data: Partial<StockItem>) => {
     if (editingItem) {
-      onUpdate(editingItem.id, data);
+      await onUpdate(editingItem.id, data);
     } else {
-      onAdd(data);
+      await onAdd(data);
     }
   };
 

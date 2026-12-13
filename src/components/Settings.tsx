@@ -1,74 +1,144 @@
 import React, { useState } from 'react';
 import { motion } from 'motion/react';
-import { Plus, Trash2, Settings as SettingsIcon, Save, Sparkles } from 'lucide-react';
+import { Plus, Trash2, Settings as SettingsIcon, Sparkles, Check } from 'lucide-react';
 import { AppSettings } from '../types';
 
 interface SettingsProps {
   settings: AppSettings;
-  onUpdateSettings: (settings: AppSettings) => void;
+  onUpdateSettings: (settings: AppSettings) => Promise<void>;
 }
 
 export default function Settings({ settings, onUpdateSettings }: SettingsProps) {
   const [newCategory, setNewCategory] = useState('');
   const [newStatus, setNewStatus] = useState('');
   const [newExpenseCategory, setNewExpenseCategory] = useState('');
+  const [isSaving, setIsSaving] = useState(false);
+  const [saveMessage, setSaveMessage] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const addCategory = () => {
-    if (newCategory.trim() && !settings.categories.includes(newCategory.trim())) {
-      onUpdateSettings({
-        ...settings,
-        categories: [...settings.categories, newCategory.trim()]
-      });
-      setNewCategory('');
+  const persistSettings = async (next: AppSettings, successText: string, clearInput?: () => void) => {
+    setIsSaving(true);
+    setErrorMessage(null);
+    setSaveMessage(null);
+    try {
+      await onUpdateSettings(next);
+      clearInput?.();
+      setSaveMessage(successText);
+      setTimeout(() => {
+        setSaveMessage((prev) => (prev === successText ? null : prev));
+      }, 2500);
+    } catch {
+      setErrorMessage('Could not save changes to the database. Please try again.');
+    } finally {
+      setIsSaving(false);
     }
   };
 
-  const removeCategory = (cat: string) => {
-    onUpdateSettings({
-      ...settings,
-      categories: settings.categories.filter(c => c !== cat)
-    });
-  };
-
-  const addStatus = () => {
-    if (newStatus.trim() && !settings.statuses.includes(newStatus.trim())) {
-      onUpdateSettings({
-        ...settings,
-        statuses: [...settings.statuses, newStatus.trim()]
-      });
-      setNewStatus('');
+  const addCategory = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = newCategory.trim();
+    if (!trimmed || isSaving) return;
+    if (settings.categories.some((c) => c.toLowerCase() === trimmed.toLowerCase())) {
+      setErrorMessage(`"${trimmed}" already exists in Item Categories.`);
+      return;
     }
-  };
-
-  const removeStatus = (status: string) => {
-    onUpdateSettings({
-      ...settings,
-      statuses: settings.statuses.filter(s => s !== status)
-    });
-  };
-
-  const addExpenseCategory = () => {
-    if (newExpenseCategory.trim() && !settings.expenseCategories.includes(newExpenseCategory.trim())) {
-      onUpdateSettings({
+    await persistSettings(
+      {
         ...settings,
-        expenseCategories: [...settings.expenseCategories, newExpenseCategory.trim()]
-      });
-      setNewExpenseCategory('');
-    }
+        categories: [...settings.categories, trimmed],
+      },
+      `Added "${trimmed}"`,
+      () => setNewCategory('')
+    );
   };
 
-  const removeExpenseCategory = (cat: string) => {
-    onUpdateSettings({
-      ...settings,
-      expenseCategories: settings.expenseCategories.filter(c => c !== cat)
-    });
+  const removeCategory = async (cat: string) => {
+    if (isSaving) return;
+    await persistSettings(
+      {
+        ...settings,
+        categories: settings.categories.filter((c) => c !== cat),
+      },
+      `Removed "${cat}"`
+    );
+  };
+
+  const addStatus = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = newStatus.trim();
+    if (!trimmed || isSaving) return;
+    if (settings.statuses.some((s) => s.toLowerCase() === trimmed.toLowerCase())) {
+      setErrorMessage(`"${trimmed}" already exists in Item Statuses.`);
+      return;
+    }
+    await persistSettings(
+      {
+        ...settings,
+        statuses: [...settings.statuses, trimmed],
+      },
+      `Added "${trimmed}"`,
+      () => setNewStatus('')
+    );
+  };
+
+  const removeStatus = async (status: string) => {
+    if (isSaving) return;
+    await persistSettings(
+      {
+        ...settings,
+        statuses: settings.statuses.filter((s) => s !== status),
+      },
+      `Removed "${status}"`
+    );
+  };
+
+  const addExpenseCategory = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = newExpenseCategory.trim();
+    if (!trimmed || isSaving) return;
+    if (settings.expenseCategories.some((c) => c.toLowerCase() === trimmed.toLowerCase())) {
+      setErrorMessage(`"${trimmed}" already exists in Expense Categories.`);
+      return;
+    }
+    await persistSettings(
+      {
+        ...settings,
+        expenseCategories: [...settings.expenseCategories, trimmed],
+      },
+      `Added "${trimmed}"`,
+      () => setNewExpenseCategory('')
+    );
+  };
+
+  const removeExpenseCategory = async (cat: string) => {
+    if (isSaving) return;
+    await persistSettings(
+      {
+        ...settings,
+        expenseCategories: settings.expenseCategories.filter((c) => c !== cat),
+      },
+      `Removed "${cat}"`
+    );
   };
 
   return (
-    <div className="space-y-8 max-w-5xl">
+    <div className="space-y-6 max-w-5xl">
+      {(saveMessage || errorMessage) && (
+        <div
+          className={`px-5 py-3 rounded-2xl text-xs font-bold flex items-center gap-2 shadow-sm ${
+            errorMessage
+              ? 'bg-rose-500/90 text-white'
+              : 'bg-emerald-500/90 text-white'
+          }`}
+        >
+          {!errorMessage && <Check size={16} />}
+          <span>{errorMessage || `${saveMessage} — saved to database`}</span>
+        </div>
+      )}
+
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 sm:gap-8">
         {/* Categories Manager */}
-        <motion.div 
+        <motion.div
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
           className="glass-table p-5 sm:p-8"
@@ -80,29 +150,36 @@ export default function Settings({ settings, onUpdateSettings }: SettingsProps) 
             <h3 className="text-lg sm:text-xl font-bold text-brand-dark">Item Categories</h3>
           </div>
 
-          <div className="flex gap-2 mb-6">
+          <form onSubmit={addCategory} className="flex gap-2 mb-6">
             <input
               type="text"
               value={newCategory}
               onChange={(e) => setNewCategory(e.target.value)}
-              className="flex-1 bg-white/30 border border-white/40 text-brand-dark text-sm rounded-xl p-3 focus:ring-2 focus:ring-brand-primary/50 outline-none w-full"
+              disabled={isSaving}
+              className="flex-1 bg-white/30 border border-white/40 text-brand-dark text-sm rounded-xl p-3 focus:ring-2 focus:ring-brand-primary/50 outline-none w-full disabled:opacity-60"
               placeholder="New Category..."
             />
-            <button 
-              onClick={addCategory}
-              className="p-3 bg-brand-primary text-white rounded-xl hover:scale-105 active:scale-95 transition-transform shrink-0"
+            <button
+              type="submit"
+              disabled={isSaving || !newCategory.trim()}
+              className="p-3 bg-brand-primary text-white rounded-xl hover:scale-105 active:scale-95 transition-transform shrink-0 disabled:opacity-50"
             >
               <Plus size={20} />
             </button>
-          </div>
+          </form>
 
           <div className="space-y-2 max-h-[300px] overflow-y-auto pr-2 custom-scrollbar">
             {settings.categories.map((cat) => (
-              <div key={cat} className="flex items-center justify-between p-3 rounded-xl bg-white/20 border border-white/20 group hover:bg-white/40 transition-colors">
+              <div
+                key={cat}
+                className="flex items-center justify-between p-3 rounded-xl bg-white/20 border border-white/20 group hover:bg-white/40 transition-colors"
+              >
                 <span className="text-sm font-medium text-brand-dark">{cat}</span>
-                <button 
+                <button
+                  type="button"
                   onClick={() => removeCategory(cat)}
-                  className="p-1.5 text-rose-400 sm:opacity-0 group-hover:opacity-100 hover:bg-rose-50 rounded-lg transition-all"
+                  disabled={isSaving}
+                  className="p-1.5 text-rose-400 sm:opacity-0 group-hover:opacity-100 hover:bg-rose-50 rounded-lg transition-all disabled:opacity-40"
                 >
                   <Trash2 size={16} />
                 </button>
@@ -112,7 +189,7 @@ export default function Settings({ settings, onUpdateSettings }: SettingsProps) 
         </motion.div>
 
         {/* Status Manager */}
-        <motion.div 
+        <motion.div
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ delay: 0.1 }}
@@ -125,29 +202,36 @@ export default function Settings({ settings, onUpdateSettings }: SettingsProps) 
             <h3 className="text-lg sm:text-xl font-bold text-brand-dark">Item Statuses</h3>
           </div>
 
-          <div className="flex gap-2 mb-6">
+          <form onSubmit={addStatus} className="flex gap-2 mb-6">
             <input
               type="text"
               value={newStatus}
               onChange={(e) => setNewStatus(e.target.value)}
-              className="flex-1 bg-white/30 border border-white/40 text-brand-dark text-sm rounded-xl p-3 focus:ring-2 focus:ring-brand-primary/50 outline-none w-full"
+              disabled={isSaving}
+              className="flex-1 bg-white/30 border border-white/40 text-brand-dark text-sm rounded-xl p-3 focus:ring-2 focus:ring-brand-primary/50 outline-none w-full disabled:opacity-60"
               placeholder="New Status..."
             />
-            <button 
-              onClick={addStatus}
-              className="p-3 bg-brand-primary text-white rounded-xl hover:scale-105 active:scale-95 transition-transform shrink-0"
+            <button
+              type="submit"
+              disabled={isSaving || !newStatus.trim()}
+              className="p-3 bg-brand-primary text-white rounded-xl hover:scale-105 active:scale-95 transition-transform shrink-0 disabled:opacity-50"
             >
               <Plus size={20} />
             </button>
-          </div>
+          </form>
 
           <div className="space-y-2 max-h-[300px] overflow-y-auto pr-2 custom-scrollbar">
             {settings.statuses.map((status) => (
-              <div key={status} className="flex items-center justify-between p-3 rounded-xl bg-white/20 border border-white/20 group hover:bg-white/40 transition-colors">
+              <div
+                key={status}
+                className="flex items-center justify-between p-3 rounded-xl bg-white/20 border border-white/20 group hover:bg-white/40 transition-colors"
+              >
                 <span className="text-sm font-medium text-brand-dark">{status}</span>
-                <button 
+                <button
+                  type="button"
                   onClick={() => removeStatus(status)}
-                  className="p-1.5 text-rose-400 sm:opacity-0 group-hover:opacity-100 hover:bg-rose-50 rounded-lg transition-all"
+                  disabled={isSaving}
+                  className="p-1.5 text-rose-400 sm:opacity-0 group-hover:opacity-100 hover:bg-rose-50 rounded-lg transition-all disabled:opacity-40"
                 >
                   <Trash2 size={16} />
                 </button>
@@ -157,7 +241,7 @@ export default function Settings({ settings, onUpdateSettings }: SettingsProps) 
         </motion.div>
 
         {/* Expense Categories Manager */}
-        <motion.div 
+        <motion.div
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ delay: 0.2 }}
@@ -170,29 +254,36 @@ export default function Settings({ settings, onUpdateSettings }: SettingsProps) 
             <h3 className="text-lg sm:text-xl font-bold text-brand-dark">Expense Cats</h3>
           </div>
 
-          <div className="flex gap-2 mb-6">
+          <form onSubmit={addExpenseCategory} className="flex gap-2 mb-6">
             <input
               type="text"
               value={newExpenseCategory}
               onChange={(e) => setNewExpenseCategory(e.target.value)}
-              className="flex-1 bg-white/30 border border-white/40 text-brand-dark text-sm rounded-xl p-3 focus:ring-2 focus:ring-brand-primary/50 outline-none w-full"
+              disabled={isSaving}
+              className="flex-1 bg-white/30 border border-white/40 text-brand-dark text-sm rounded-xl p-3 focus:ring-2 focus:ring-brand-primary/50 outline-none w-full disabled:opacity-60"
               placeholder="New Cat..."
             />
-            <button 
-              onClick={addExpenseCategory}
-              className="p-3 bg-brand-primary text-white rounded-xl hover:scale-105 active:scale-95 transition-transform shrink-0"
+            <button
+              type="submit"
+              disabled={isSaving || !newExpenseCategory.trim()}
+              className="p-3 bg-brand-primary text-white rounded-xl hover:scale-105 active:scale-95 transition-transform shrink-0 disabled:opacity-50"
             >
               <Plus size={20} />
             </button>
-          </div>
+          </form>
 
           <div className="space-y-2 max-h-[300px] overflow-y-auto pr-2 custom-scrollbar">
             {settings.expenseCategories.map((cat) => (
-              <div key={cat} className="flex items-center justify-between p-3 rounded-xl bg-white/20 border border-white/20 group hover:bg-white/40 transition-colors">
+              <div
+                key={cat}
+                className="flex items-center justify-between p-3 rounded-xl bg-white/20 border border-white/20 group hover:bg-white/40 transition-colors"
+              >
                 <span className="text-sm font-medium text-brand-dark">{cat}</span>
-                <button 
+                <button
+                  type="button"
                   onClick={() => removeExpenseCategory(cat)}
-                  className="p-1.5 text-rose-400 sm:opacity-0 group-hover:opacity-100 hover:bg-rose-50 rounded-lg transition-all"
+                  disabled={isSaving}
+                  className="p-1.5 text-rose-400 sm:opacity-0 group-hover:opacity-100 hover:bg-rose-50 rounded-lg transition-all disabled:opacity-40"
                 >
                   <Trash2 size={16} />
                 </button>
@@ -204,7 +295,7 @@ export default function Settings({ settings, onUpdateSettings }: SettingsProps) 
 
       <div className="mt-6 p-6 rounded-[2rem] bg-white/40 border border-white/50">
         <p className="text-xs text-brand-dark/50 font-medium">
-          Note: Changes to categories and statuses will update the dropdown lists across the app. 
+          Note: Changes to categories and statuses are saved immediately to the database and update dropdown lists across the app.
           Existing items with removed values will retain their original data until edited.
         </p>
       </div>

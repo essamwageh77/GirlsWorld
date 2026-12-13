@@ -18,7 +18,7 @@ import OrderForm from './OrderForm';
 
 interface OrdersProps {
   orders: Order[];
-  onAddOrder: (order: Partial<Order>) => void;
+  onAddOrder: (order: Partial<Order>) => Promise<void>;
   stockItems: StockItem[];
   settings: AppSettings;
 }

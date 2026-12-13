@@ -3,8 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useState, useEffect } from 'react';
-import { signInAnonymously } from 'firebase/auth';
+import { useState, useEffect, useRef } from 'react';
 import Login from './components/Login';
 import Layout from './components/Layout';
 import Dashboard from './components/Dashboard';
@@ -13,11 +12,10 @@ import Settings from './components/Settings';
 import Orders from './components/Orders';
 import Financials from './components/Financials';
 import { View, User, StockItem, AppSettings, Order, Expense } from './types';
-import { auth } from './lib/firebase';
-import { 
-  subscribeStock, 
-  subscribeOrders, 
-  subscribeExpenses, 
+import {
+  subscribeStock,
+  subscribeOrders,
+  subscribeExpenses,
   subscribeSettings,
   addStockItemToDb,
   updateStockItemInDb,
@@ -26,65 +24,99 @@ import {
   addExpenseToDb,
   deleteExpenseFromDb,
   saveSettingsToDb,
-  seedInitialDataIfEmpty
+  seedInitialDataIfEmpty,
 } from './services/dbService';
 
 const INITIAL_STOCK: StockItem[] = [
-  { id: '1', name: 'Pink Velvet Bow', category: 'Hair Clips', quantity: 45, itemPrice: 5.00, sellingPrice: 12.00, status: 'In Stock' },
-  { id: '2', name: 'Sparkle Headband', category: 'Hair Bands', quantity: 8, itemPrice: 7.50, sellingPrice: 15.50, status: 'Low Stock' },
-  { id: '3', name: 'Princess Necklace', category: 'Jewelry', quantity: 15, itemPrice: 10.00, sellingPrice: 25.00, status: 'In Stock' },
+  { id: '1', name: 'Pink Velvet Bow', category: 'Hair Clips', quantity: 45, itemPrice: 5.0, sellingPrice: 12.0, status: 'In Stock' },
+  { id: '2', name: 'Sparkle Headband', category: 'Hair Bands', quantity: 8, itemPrice: 7.5, sellingPrice: 15.5, status: 'Low Stock' },
+  { id: '3', name: 'Princess Necklace', category: 'Jewelry', quantity: 15, itemPrice: 10.0, sellingPrice: 25.0, status: 'In Stock' },
 ];
 
 const DEFAULT_SETTINGS: AppSettings = {
   categories: ['Hair Clips', 'Hair Bands', 'Jewelry', 'Hair Accessories', 'Anklets', 'Earrings'],
   statuses: ['In Stock', 'Low Stock', 'Out of Stock', 'Discontinued'],
-  expenseCategories: ['Inventory', 'Packaging', 'Shipping', 'Marketing', 'Rent', 'Wages', 'General']
+  expenseCategories: ['Inventory', 'Packaging', 'Shipping', 'Marketing', 'Rent', 'Wages', 'General'],
 };
 
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
   const [activeView, setActiveView] = useState<View>('dashboard');
   const [isLoading, setIsLoading] = useState(true);
-  
+  const [dbError, setDbError] = useState<string | null>(null);
+
   // App State synced with Firestore
   const [items, setItems] = useState<StockItem[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
+  const settingsRef = useRef<AppSettings>(DEFAULT_SETTINGS);
 
   useEffect(() => {
-    // 1. Authenticate with Firebase Auth anonymously if not already authenticated
-    signInAnonymously(auth).catch((err) => {
-      console.warn('Firebase anonymous auth warning:', err);
-    });
+    settingsRef.current = settings;
+  }, [settings]);
 
-    // 2. Load user session from local storage
+  useEffect(() => {
+    let isMounted = true;
+
+    // 1. Load user session from local storage
     const savedUser = localStorage.getItem('girls_world_user');
-    if (savedUser) setUser(JSON.parse(savedUser));
+    if (savedUser) {
+      try {
+        setUser(JSON.parse(savedUser));
+      } catch {
+        localStorage.removeItem('girls_world_user');
+      }
+    }
 
-    // 3. Seed default data if empty in Firestore
-    seedInitialDataIfEmpty(INITIAL_STOCK, DEFAULT_SETTINGS);
+    const handleSubError = (err: Error) => {
+      if (!isMounted) return;
+      console.error('Database sync error:', err);
+      setDbError('Could not sync with database. Please check your connection and try again.');
+    };
 
-    // 4. Set up real-time Firestore subscribers
+    // 2. Set up real-time Firestore subscribers
     const unsubStock = subscribeStock((newItems) => {
-      setItems(newItems);
-    });
+      if (isMounted) setItems(newItems);
+    }, handleSubError);
 
     const unsubOrders = subscribeOrders((newOrders) => {
-      setOrders(newOrders);
-    });
+      if (isMounted) setOrders(newOrders);
+    }, handleSubError);
 
     const unsubExpenses = subscribeExpenses((newExpenses) => {
-      setExpenses(newExpenses);
-    });
+      if (isMounted) setExpenses(newExpenses);
+    }, handleSubError);
 
     const unsubSettings = subscribeSettings((newSettings) => {
-      setSettings(newSettings);
-    });
+      if (isMounted) {
+        settingsRef.current = newSettings;
+        setSettings(newSettings);
+      }
+    }, handleSubError);
 
-    setTimeout(() => setIsLoading(false), 800);
+    // 3. Seed default data ONLY if not already initialized in Firestore
+    const initDb = async () => {
+      try {
+        const loadedSettings = await seedInitialDataIfEmpty(INITIAL_STOCK, DEFAULT_SETTINGS);
+        if (isMounted && loadedSettings) {
+          settingsRef.current = loadedSettings;
+          setSettings(loadedSettings);
+        }
+      } catch (err) {
+        if (isMounted) {
+          console.error('Database initialization error:', err);
+          setDbError('Could not connect to database. Changes may not be saved until reconnected.');
+        }
+      } finally {
+        if (isMounted) setIsLoading(false);
+      }
+    };
+
+    initDb();
 
     return () => {
+      isMounted = false;
       unsubStock();
       unsubOrders();
       unsubExpenses();
@@ -105,32 +137,78 @@ export default function App() {
   };
 
   const addItem = async (item: Partial<StockItem>) => {
-    await addStockItemToDb(item);
+    setDbError(null);
+    try {
+      await addStockItemToDb(item);
+    } catch (err) {
+      setDbError('Failed to save product to database.');
+      throw err;
+    }
   };
 
   const updateItem = async (id: string, updatedData: Partial<StockItem>) => {
-    await updateStockItemInDb(id, updatedData);
+    setDbError(null);
+    try {
+      await updateStockItemInDb(id, updatedData);
+    } catch (err) {
+      setDbError('Failed to update product in database.');
+      throw err;
+    }
   };
 
   const deleteItem = async (id: string) => {
-    await deleteStockItemFromDb(id);
+    setDbError(null);
+    try {
+      await deleteStockItemFromDb(id);
+    } catch (err) {
+      setDbError('Failed to delete product from database.');
+      throw err;
+    }
   };
 
   const addOrder = async (order: Partial<Order>) => {
-    await addOrderToDb(order, items);
+    setDbError(null);
+    try {
+      await addOrderToDb(order, items);
+    } catch (err) {
+      setDbError('Failed to save order to database.');
+      throw err;
+    }
   };
 
   const addExpense = async (expense: Partial<Expense>) => {
-    await addExpenseToDb(expense);
+    setDbError(null);
+    try {
+      await addExpenseToDb(expense);
+    } catch (err) {
+      setDbError('Failed to save expense to database.');
+      throw err;
+    }
   };
 
   const deleteExpense = async (id: string) => {
-    await deleteExpenseFromDb(id);
+    setDbError(null);
+    try {
+      await deleteExpenseFromDb(id);
+    } catch (err) {
+      setDbError('Failed to delete expense from database.');
+      throw err;
+    }
   };
 
   const handleUpdateSettings = async (newSettings: AppSettings) => {
+    setDbError(null);
+    const previous = settingsRef.current;
+    settingsRef.current = newSettings;
     setSettings(newSettings);
-    await saveSettingsToDb(newSettings);
+    try {
+      await saveSettingsToDb(newSettings);
+    } catch (err) {
+      settingsRef.current = previous;
+      setSettings(previous);
+      setDbError('Failed to save settings to database.');
+      throw err;
+    }
   };
 
   if (isLoading) {
@@ -149,44 +227,57 @@ export default function App() {
   }
 
   return (
-    <Layout 
-      activeView={activeView} 
-      onViewChange={setActiveView} 
+    <Layout
+      activeView={activeView}
+      onViewChange={setActiveView}
       onLogout={handleLogout}
       username={user.username}
     >
+      {dbError && (
+        <div className="mb-4 p-4 rounded-2xl bg-rose-500/90 text-white text-sm font-bold flex items-center justify-between shadow-lg">
+          <span>{dbError}</span>
+          <button
+            type="button"
+            onClick={() => setDbError(null)}
+            className="ml-4 px-3 py-1 rounded-xl bg-white/20 hover:bg-white/30 text-xs"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
       {activeView === 'dashboard' && (
-        <Dashboard 
-          items={items} 
-          orders={orders} 
-          expenses={expenses} 
-          onNavigate={setActiveView} 
+        <Dashboard
+          items={items}
+          orders={orders}
+          expenses={expenses}
+          onNavigate={setActiveView}
         />
       )}
       {activeView === 'stock' && (
-        <Stock 
-          items={items} 
-          onAdd={addItem} 
-          onUpdate={updateItem} 
+        <Stock
+          items={items}
+          onAdd={addItem}
+          onUpdate={updateItem}
           onDelete={deleteItem}
           settings={settings}
         />
       )}
       {activeView === 'orders' && (
-        <Orders 
-          orders={orders} 
-          onAddOrder={addOrder} 
-          stockItems={items} 
-          settings={settings} 
+        <Orders
+          orders={orders}
+          onAddOrder={addOrder}
+          stockItems={items}
+          settings={settings}
         />
       )}
       {activeView === 'financials' && (
-        <Financials 
-          orders={orders} 
-          expenses={expenses} 
-          onAddExpense={addExpense} 
-          onDeleteExpense={deleteExpense} 
-          settings={settings} 
+        <Financials
+          orders={orders}
+          expenses={expenses}
+          onAddExpense={addExpense}
+          onDeleteExpense={deleteExpense}
+          settings={settings}
         />
       )}
       {activeView === 'settings' && (
@@ -195,4 +286,3 @@ export default function App() {
     </Layout>
   );
 }
-
